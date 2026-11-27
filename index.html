@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Sunflowers 🌻</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
+  canvas{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:100vh;width:auto;max-width:100vw;object-fit:contain;filter:saturate(1.3) contrast(1.06)}
+  #hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:#777;font-size:13px;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div id="hint">Click to replay · drop an image (dark background works best) to paint your own</div>
+<script>
+/* ---------------------------------------------------------------
+   Code Sunflowers
+   1. paint a sunflower bouquet on an offscreen canvas (no images)
+   2. sample it into ~120k tiny brush strokes
+   3. find every edge and grow glowing "fur" along it
+   4. animate: strokes sway, fur ripples, threads shimmer
+   Plain JavaScript + Canvas 2D. No libraries.
+---------------------------------------------------------------- */
+const W = 1080, H = 1920;
+const CTX = document.getElementById('c').getContext('2d');
+let edges = [], fill = [], cols;
+
+/* ---------- 1. the source painting ---------- */
+function paintBouquet() {
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const c = off.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+
+let s=4242;const R=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296};
+function stem(pts,w){c.lineCap='round';c.lineJoin='round';const g=c.createLinearGradient(pts[0][0]-w,0,pts[0][0]+w,0);g.addColorStop(0,'#2E5E1E');g.addColorStop(.45,'#6FA84A');g.addColorStop(1,'#2A5219');
+ c.strokeStyle=g;c.lineWidth=w;c.beginPath();c.moveTo(...pts[0]);c.bezierCurveTo(...pts[1],...pts[2],...pts[3]);c.stroke();
+ c.strokeStyle='rgba(190,230,150,.35)';c.lineWidth=w*.18;c.beginPath();c.moveTo(pts[0][0]-w*.2,pts[0][1]);c.bezierCurveTo(pts[1][0]-w*.2,pts[1][1],pts[2][0]-w*.2,pts[2][1],pts[3][0]-w*.2,pts[3][1]);c.stroke();
+ // fine hairs on stem
+ c.strokeStyle='rgba(200,230,170,.5)';c.lineWidth=1;for(let i=0;i<120;i++){const t=R(),x=Math.pow(1-t,3)*pts[0][0]+3*Math.pow(1-t,2)*t*pts[1][0]+3*(1-t)*t*t*pts[2][0]+t*t*t*pts[3][0],y=Math.pow(1-t,3)*pts[0][1]+3*Math.pow(1-t,2)*t*pts[1][1]+3*(1-t)*t*t*pts[2][1]+t*t*t*pts[3][1];const sd=R()>.5?1:-1;c.beginPath();c.moveTo(x+sd*w*.45,y);c.lineTo(x+sd*(w*.45+5+R()*6),y-4-R()*5);c.stroke()}}
+function leaf(x,y,ang,L,W,curl=0){c.save();c.translate(x,y);c.rotate(ang);
+ const g=c.createLinearGradient(0,-W,0,W);g.addColorStop(0,'#7DBA55');g.addColorStop(.5,'#4C8B32');g.addColorStop(1,'#24541A');c.fillStyle=g;
+ c.beginPath();c.moveTo(0,0);c.bezierCurveTo(L*.25,-W*1.15,L*.75,-W*(.8+curl),L,W*curl*.4);c.bezierCurveTo(L*.7,W*.75,L*.25,W*1.0,0,0);c.fill();
+ // serrated edge
+ c.strokeStyle='rgba(30,70,20,.6)';c.lineWidth=1.5;c.stroke();
+ c.strokeStyle='rgba(215,240,180,.55)';c.lineWidth=2.5;c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(L*.5,-W*.05,L*.97,W*curl*.35);c.stroke();
+ c.lineWidth=1.3;c.strokeStyle='rgba(205,235,170,.4)';for(let i=1;i<8;i++){const px=L*i/8;c.beginPath();c.moveTo(px,0);c.quadraticCurveTo(px+L*.06,-W*.4,px+L*.12,-W*.75*(1-i/9));c.moveTo(px,0);c.quadraticCurveTo(px+L*.06,W*.35,px+L*.12,W*.65*(1-i/9));c.stroke()}c.restore()}
+function petal(L,W,curl){const tip=(R()-.5)*W*.5;
+ // shadow under petal
+ c.fillStyle='rgba(60,20,0,.35)';c.beginPath();c.moveTo(0,4);c.bezierCurveTo(L*.3,-W+6,L*.78,-W*.9+6,L+4,tip+6);c.bezierCurveTo(L*.78,W*.85+6,L*.3,W+6,0,4);c.fill();
+ const g=c.createLinearGradient(0,0,L,0);g.addColorStop(0,'#B4470A');g.addColorStop(.18,'#E8860C');g.addColorStop(.45,'#FFB81C');g.addColorStop(.85,'#FFD54A');g.addColorStop(1,'#FFE89A');
+ c.fillStyle=g;c.beginPath();c.moveTo(0,0);c.bezierCurveTo(L*.3,-W,L*.78,-W*.9,L,tip);c.bezierCurveTo(L*.78,W*.85,L*.3,W,0,0);c.fill();
+ // side shading for curl
+ const g2=c.createLinearGradient(0,-W,0,W);g2.addColorStop(0,`rgba(150,60,0,${.25+curl*.2})`);g2.addColorStop(.45,'rgba(255,255,200,0)');g2.addColorStop(.6,'rgba(255,240,180,.18)');g2.addColorStop(1,`rgba(140,50,0,${.3+curl*.2})`);c.fillStyle=g2;c.fill();
+ // veins
+ c.lineWidth=1.1;for(let v=-3;v<=3;v++){c.strokeStyle=`rgba(170,80,0,${.22-.03*Math.abs(v)})`;c.beginPath();c.moveTo(L*.08,v*W*.06);c.quadraticCurveTo(L*.5,v*W*.22,L*.92,tip*.9+v*W*.06);c.stroke()}
+ c.strokeStyle='rgba(120,50,0,.5)';c.lineWidth=1.4;c.beginPath();c.moveTo(0,0);c.bezierCurveTo(L*.3,-W,L*.78,-W*.9,L,tip);c.bezierCurveTo(L*.78,W*.85,L*.3,W,0,0);c.stroke()}
+function sunflower(x,y,r,rot,sy){c.save();c.translate(x,y);c.rotate(rot);c.scale(1,sy);
+ for(const [n,lf,off,cu] of [[21,1.0,0,.6],[21,.9,.5,.3],[13,.75,.25,.1]]){for(let i=0;i<n;i++){const a=(i+off+(R()-.5)*.3)/n*Math.PI*2;c.save();c.rotate(a);c.translate(r*.55,0);petal(r*lf*(.95+R()*.2),r*.15*(.9+R()*.25),cu);c.restore()}}
+ // disc: outer ring of florets, then seeds with 3D bumps
+ const g=c.createRadialGradient(-r*.1,-r*.1,0,0,0,r*.66);g.addColorStop(0,'#2B3A12');g.addColorStop(.25,'#3A2408');g.addColorStop(.7,'#4A2A0C');g.addColorStop(1,'#7A4210');c.fillStyle=g;c.beginPath();c.arc(0,0,r*.66,0,7);c.fill();
+ const N=1500;for(let i=0;i<N;i++){const t=i/N,rr=Math.sqrt(t)*r*.64,a=i*2.39996,px=Math.cos(a)*rr,py=Math.sin(a)*rr,sz=1.1+t*3.4;
+  if(t>.82){c.fillStyle=i%2?'#E08A14':'#C46A0E';c.beginPath();c.arc(px,py,sz*.9,0,7);c.fill();if(i%3==0){c.fillStyle='#FFD25A';c.beginPath();c.arc(px,py,sz*.45,0,7);c.fill()}continue}
+  const sg=c.createRadialGradient(px-sz*.35,py-sz*.35,0,px,py,sz);const base=t<.15?[70,90,25]:t<.5?[60,32,10]:[92,52,16];sg.addColorStop(0,`rgb(${base[0]+70},${base[1]+50},${base[2]+30})`);sg.addColorStop(.6,`rgb(${base})`);sg.addColorStop(1,'rgb(20,10,3)');c.fillStyle=sg;c.beginPath();c.arc(px,py,sz,0,7);c.fill()}
+ const hl=c.createRadialGradient(-r*.2,-r*.25,0,-r*.2,-r*.25,r*.5);hl.addColorStop(0,'rgba(255,220,160,.12)');hl.addColorStop(1,'rgba(255,220,160,0)');c.fillStyle=hl;c.beginPath();c.arc(0,0,r*.66,0,7);c.fill();
+ c.restore()}
+function bud(x,y,r,rot){c.save();c.translate(x,y);c.rotate(rot);for(let i=0;i<14;i++){const a=i/14*Math.PI*2;c.save();c.rotate(a);c.translate(r*.3,0);c.fillStyle=i%2?'#5E9A3A':'#3F7426';c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(r*.5,-r*.3,r*1.05,0);c.quadraticCurveTo(r*.5,r*.3,0,0);c.fill();c.restore()}
+ c.fillStyle='#E9A81C';c.beginPath();c.arc(0,-r*.1,r*.45,0,7);c.fill();c.restore()}
+// stems
+stem([[540,1880],[520,1600],[560,1200],[470,800]],22);stem([[560,1880],[600,1600],[700,1300],[760,1080]],20);stem([[520,1880],[470,1650],[330,1450],[300,1290]],19);stem([[550,1880],[560,1700],[640,1560],[820,1460]],12);
+leaf(520,1520,Math.PI*1.08,300,85,.3);leaf(585,1430,-.35,320,88,.2);leaf(430,1700,Math.PI*1.2,240,70,.1);leaf(640,1650,-.15,250,70,.3);
+bud(830,1450,48,-.6);
+sunflower(300,1280,190,-.3,.86);sunflower(760,1070,210,.35,.9);sunflower(470,780,265,.08,.95);
+
+  return off;
+}
+
+/* ---------- 2-4. the brush effect ---------- */
+function rng(s){return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+window.setup=function(im){fill.length=0;edges.length=0;const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d');x.drawImage(im,0,0);
+ const d=x.getImageData(0,0,W,H).data;cols=d;const lum=i=>d[i]*.3+d[i+1]*.59+d[i+2]*.11;const r=rng(7);
+ for(let i=0;i<300000;i++){const px=(r()*W)|0,py=(r()*H)|0,k=(py*W+px)*4;if(lum(k)<14)continue;
+  const gx=lum(k+4)-lum(k-4),gy=lum(k+W*4)-lum(k-W*4),g=Math.hypot(gx,gy);{const rr=r();fill.push([px,py,d[k],d[k+1],d[k+2],Math.atan2(gy,gx),rr,Math.min(1,(1-py/1800)*.78+r()*.22)])}
+  const out=lum(Math.min(d.length-4,k+((gx>0?-6:6))*4))<14||lum(Math.max(0,k-((gy>0?6:-6))*W*4))<14;
+  }
+ for(let y=4;y<H-4;y+=2)for(let x=4;x<W-4;x+=2){const k=(y*W+x)*4;if(lum(k)<14)continue;let nx=0,ny=0;
+  for(const[dx,dy]of[[6,0],[-6,0],[0,6],[0,-6],[4,4],[-4,4],[4,-4],[-4,-4]]){if(lum(((y+dy)*W+(x+dx))*4)<14){nx+=dx;ny+=dy}}
+  if(nx||ny)edges.push([x,y,Math.atan2(ny,nx),r(),Math.min(1,(1-y/1800)*.78+r()*.22)])}
+ for(let i=0;i<90000;i++){const x=4+((r()*(W-8))|0),y=4+((r()*(H-8))|0),k=(y*W+x)*4;if(lum(k)<14)continue;const gx=lum(k+8)-lum(k-8),gy=lum(k+W*8)-lum(k-W*8),g=Math.hypot(gx,gy);if(g>70)edges.push([x,y,Math.atan2(-gy,-gx),r()*.45,Math.min(1,(1-y/1800)*.78+r()*.22)])}
+ {const m=document.createElement('canvas');m.width=W;m.height=H;const mx=m.getContext('2d');const id=mx.createImageData(W,H);for(let i=0;i<d.length;i+=4){id.data[i]=d[i];id.data[i+1]=d[i+1];id.data[i+2]=d[i+2];const L=d[i]*.3+d[i+1]*.59+d[i+2]*.11;id.data[i+3]=L<10?0:L<24?(L-10)/14*255:255}mx.putImageData(id,0,0);window.SRC=m}return [fill.length,edges.length]}
+window.BGM='black';
+function drawBG(c,t){const m=window.BGM;if(m==='black'){c.fillStyle='#000';c.fillRect(0,0,W,H);return}
+ if(m==='teal'){const g=c.createRadialGradient(540,820,80,540,900,1250);g.addColorStop(0,'#1F5C66');g.addColorStop(.45,'#0E3440');g.addColorStop(1,'#04141C');c.fillStyle=g;c.fillRect(0,0,W,H);
+  const r=rng(3);for(let i=0;i<45;i++){const x=r()*W,y=r()*H,rad=10+r()*46;const gg=c.createRadialGradient(x,y,0,x,y,rad);gg.addColorStop(0,'rgba(140,220,210,'+(0.05+r()*.08)+')');gg.addColorStop(1,'rgba(140,220,210,0)');c.fillStyle=gg;c.beginPath();c.arc(x,y,rad,0,7);c.fill()}return}
+ if(m==='dusk'){const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#2B1B54');g.addColorStop(.35,'#6B2F6E');g.addColorStop(.62,'#E0606E');g.addColorStop(.82,'#F6A35C');g.addColorStop(1,'#F7C982');c.fillStyle=g;c.fillRect(0,0,W,H);
+  const r=rng(5);for(let i=0;i<60;i++){const x=r()*W,y=H*(.25+r()*.7),rad=14+r()*60;const gg=c.createRadialGradient(x,y,0,x,y,rad);gg.addColorStop(0,'rgba(255,214,150,'+(0.06+r()*.12)+')');gg.addColorStop(1,'rgba(255,214,150,0)');c.fillStyle=gg;c.beginPath();c.arc(x,y,rad,0,7);c.fill()}return}
+ if(m==='sage'){c.clearRect(0,0,W,H);return}}
+/* faster live renderer: strokes go to a cached layer, fur and threads are batched by opacity */
+const BASE=document.createElement('canvas');BASE.width=W;BASE.height=H;const BX=BASE.getContext('2d');let baseAt=-1;
+function paintBase(t,P){const c=BX,U=Math.max(0,Math.min(1,(P-.45)/.55));c.clearRect(0,0,W,H);
+ c.globalAlpha=.9*U*U;c.drawImage(window.SRC,0,0);
+ for(let i=0;i<fill.length;i+=STEP){const f=fill[i];if(f[7]>P*1.05)continue;const ang=f[5]+Math.PI/2+Math.sin(t*1.5+f[6]*20)*.25,L=1.5+f[6]*3,j=Math.sin(t*3+f[6]*40)*.8,sh=.85+f[6]*.3;
+  c.globalAlpha=.9-.45*U;c.strokeStyle=`rgb(${Math.min(255,f[2]*sh)|0},${Math.min(255,f[3]*sh)|0},${Math.min(255,f[4]*sh)|0})`;c.lineWidth=1.2+f[6]*1.4;
+  c.beginPath();c.moveTo(f[0]-Math.cos(ang)*L+j,f[1]-Math.sin(ang)*L);c.lineTo(f[0]+Math.cos(ang)*L+j,f[1]+Math.sin(ang)*L);c.stroke()}
+ c.globalAlpha=1}
+const STEP=Math.min(window.innerWidth,window.innerHeight)<700?2:1;   // lighter on phones
+window.render=function(t,P=1){const c=CTX,U=Math.max(0,Math.min(1,(P-.45)/.55));c.fillStyle='#000';c.fillRect(0,0,W,H);
+ // threads
+ const r=rng(11);c.globalCompositeOperation='lighter';c.lineWidth=.7;c.strokeStyle=`rgba(245,240,230,${.10*U})`;c.beginPath();
+ for(let i=0;i<9000;i++){const a=fill[(r()*fill.length)|0],b=fill[(r()*fill.length)|0];if(Math.abs(a[1]-b[1])>26||Math.abs(a[0]-b[0])<90)continue;const w=Math.sin(t*2+i)*3;c.moveTo(a[0],a[1]+w);c.lineTo(b[0],b[1]-w)}c.stroke();
+ c.globalCompositeOperation='source-over';
+ // brush layer: every frame while painting in, then refreshed a few times a second
+ if(P<1||t-baseAt>.15){paintBase(t,P);baseAt=t}c.drawImage(BASE,0,0);
+ // glowing fur, batched into 4 opacity buckets
+ c.globalCompositeOperation='lighter';c.lineWidth=.7;const k=Math.min(1,U*1.5);
+ for(let bk=0;bk<4;bk++){c.strokeStyle=`rgba(255,250,240,${(.28+(bk+.5)/4*.4)*k})`;c.beginPath();
+  for(const e of edges){if(((e[3]*4)|0)!==bk||e[4]>P*1.05-.08)continue;const a=e[2]+Math.sin(t*2.4+e[3]*30)*.35,L=3+e[3]*e[3]*e[3]*30;
+   c.moveTo(e[0],e[1]);c.quadraticCurveTo(e[0]+Math.cos(a)*L*.5,e[1]+Math.sin(a)*L*.5+Math.sin(t*3+e[3]*9)*2,e[0]+Math.cos(a)*L,e[1]+Math.sin(a)*L)}c.stroke()}
+ c.globalCompositeOperation='source-over'};
+window.BGM = 'black';
+
+/* ---------- playback ---------- */
+const ease = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2;
+let start = performance.now();
+function loop(now) {
+  const t = (now - start) / 1000;
+  render(t, ease(Math.min(1, Math.max(0, (t - .3) / 5))));   // 5s paint-in, then it keeps breathing
+  requestAnimationFrame(loop);
+}
+setup(paintBouquet());
+requestAnimationFrame(loop);
+
+document.addEventListener('click', () => start = performance.now());
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0]; if (!f || !f.type.startsWith('image/')) return;
+  const img = new Image();
+  img.onload = () => {
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const x = off.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+    const s = Math.min(W / img.width, H / img.height);
+    x.drawImage(img, (W - img.width*s) / 2, (H - img.height*s) / 2, img.width*s, img.height*s);
+    setup(off); start = performance.now();
+  };
+  img.src = URL.createObjectURL(f);
+});
+</script>
+</body>
+</html>
